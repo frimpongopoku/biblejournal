@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "embed": "tsx scripts/embed-bible.ts"
+    "embed": "tsx scripts/embed-bible.ts",
+    "clean": "rm -rf .next",
+    "book:inspect": "tsx scripts/books/import.ts inspect",
+    "book:build": "tsx scripts/books/import.ts build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.95.1",

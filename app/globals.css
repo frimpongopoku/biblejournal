@@ -967,3 +967,35 @@ kbd.bj-kbd.hidden { display: none; }
   .bj-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
   .bj-gallery-tile { width: auto; min-width: 0; max-width: none; height: auto; aspect-ratio: var(--r, 1.333); }
 }
+
+/* ── Books reader ─────────────────────────────────────────────
+   The page is drawn from the book's blocks in our own type; these are the
+   few rules the inline styles can't express (first-letter, marks, hover). */
+.bk-prose { color: var(--bj-ink); font-feature-settings: "kern", "liga", "onum"; -webkit-text-size-adjust: 100%; }
+.bk-prose p { margin: 0; hyphens: auto; -webkit-hyphens: auto; text-wrap: pretty; }
+.bk-prose p + p { text-indent: 1.4em; }
+.bk-prose .bk-drop::first-letter {
+  float: left; font-size: 3.35em; line-height: 0.86; padding: 0.06em 0.09em 0 0;
+  color: var(--bj-gold); font-family: var(--font-cormorant), Georgia, serif; font-weight: 600;
+}
+.bk-prose ::selection { background: color-mix(in oklch, var(--bj-gold) 32%, transparent); }
+.bk-mark { color: inherit; border-radius: 2px; padding: 0.06em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone;
+  box-shadow: inset 0 -0.12em 0 color-mix(in oklch, var(--mk) 85%, transparent); cursor: pointer; transition: background-color 0.2s ease; }
+.bk-mark[data-kind="question"] { box-shadow: none; text-decoration: underline wavy color-mix(in oklch, var(--mk) 90%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; }
+.bk-mark-dot { display: inline-block; vertical-align: super; margin-left: 2px; color: var(--mk); }
+.bk-mark[data-flash] { animation: bk-flash 1.4s ease-out 1; }
+@keyframes bk-flash { 0%, 30% { box-shadow: 0 0 0 4px color-mix(in oklch, var(--mk) 45%, transparent); } 100% { box-shadow: inset 0 -0.12em 0 color-mix(in oklch, var(--mk) 85%, transparent); } }
+.bk-ref { color: inherit; cursor: pointer; border-radius: 2px; text-decoration: underline dotted color-mix(in oklch, var(--bj-gold) 80%, transparent); text-decoration-thickness: 1.5px; text-underline-offset: 0.24em; transition: background-color 0.12s ease; }
+.bk-ref:focus-visible { outline: 2px solid color-mix(in oklch, var(--bj-gold) 70%, transparent); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .bk-ref:hover { background: color-mix(in oklch, var(--bj-gold) 14%, transparent); } }
+.bk-quote { font-style: italic; color: var(--bj-ink2); }
+.bk-quote em { font-style: normal; }
+.bk-caption { font: 600 10.5px/1.6 var(--font-inter), system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--bj-ink4); }
+.bk-label { font: 600 11px/1.3 var(--font-inter), system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; }
+.bk-scroller { overscroll-behavior-y: contain; scrollbar-gutter: stable; -webkit-tap-highlight-color: transparent; }
+.bk-art { animation: bk-art-in 0.9s var(--ease-out) both; }
+@keyframes bk-art-in { from { opacity: 0; transform: scale(1.03); } to { opacity: 1; transform: none; } }
+.bk-bar { transition: transform 0.28s var(--ease-drawer), opacity 0.2s ease; }
+.bk-bar[data-hidden] { transform: translateY(-100%); opacity: 0; pointer-events: none; }
+.bk-bar-bottom[data-hidden] { transform: translateY(100%); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .bk-art { animation: bj-fade 0.2s ease both; } .bk-mark[data-flash] { animation: none; } }

@@ -1,6 +1,6 @@
 import {
   NotebookText, Library, BookOpen, HeartHandshake, Megaphone, Mic, Compass,
-  GraduationCap, Scroll, BookOpenCheck, Coins, Zap, Handshake, Wheat, History,
+  GraduationCap, Scroll, BookOpenCheck, Coins, Zap, Handshake, Wheat, History, BookMarked,
   type LucideIcon,
 } from "lucide-react";
 
@@ -35,6 +35,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/journal", label: "Journal", icon: Library, g: "j", keywords: "write entries diary river" },
       { href: "/bible", label: "Bible", icon: BookOpen, g: "b", keywords: "read scripture study highlights notes questions commentary" },
       { href: "/sermons", label: "Sermons", icon: Mic, g: "m", keywords: "notes preaching video message church" },
+      { href: "/books", label: "Books", icon: BookMarked, g: "k", keywords: "read library reading highlights notebook not my will" },
     ],
   },
   {
@@ -58,6 +59,15 @@ export const NAV_GROUPS: NavGroup[] = [
 ];
 
 export const NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+
+/**
+ * Reading a book or working through its questions: the page takes the whole
+ * screen (no sidebar, header or tab bar), like the writing zen mode.
+ */
+export function isImmersive(pathname: string) {
+  const p = pathname.split("/").filter(Boolean);
+  return p[0] === "books" && p.length >= 3 && p[1] !== "notebook";
+}
 
 export function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + "/");

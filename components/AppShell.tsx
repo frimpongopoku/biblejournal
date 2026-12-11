@@ -28,7 +28,7 @@ import { useFloatWindowsStore } from "@/store/floatWindows.store";
 import { useWritingStore } from "@/store/writing.store";
 import { startEntry } from "@/lib/startEntry";
 import { lastInputWasKeyboard } from "@/lib/inputMode";
-import { NAV_GROUPS, NAV_ITEMS, MOBILE_TABS, isActive, keySequence, type NavItem } from "@/lib/nav";
+import { NAV_GROUPS, NAV_ITEMS, MOBILE_TABS, isActive, isImmersive, keySequence, type NavItem } from "@/lib/nav";
 import type { ThemeId } from "@/lib/themes";
 import { TypePicker } from "@/components/TypePicker";
 
@@ -130,7 +130,9 @@ export function AppShell({ children, rightRail }: AppShellProps) {
   const readMap = useReadingStore((s) => s.read);
   const bookTotal = lastRead ? CHAPTER_COUNTS[lastRead.book] ?? 1 : 1;
   const bookDone = lastRead ? chaptersReadIn(readMap, lastRead.book) : 0;
-  const zen = useWritingStore((s) => s.zen);
+  const writingZen = useWritingStore((s) => s.zen);
+  // Writing zen, or a book open for reading: chrome steps aside.
+  const zen = writingZen || isImmersive(pathname);
 
   const bibleOpen = useFloatWindowsStore((s) => s.bibleOpen);
   const askOpen = useFloatWindowsStore((s) => s.askOpen);
