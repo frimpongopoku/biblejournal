@@ -248,7 +248,8 @@ export function VersePop({ label, rect, docked, saved, onClose, onSave, onOpen }
   saved: boolean;
   onClose: () => void;
   onSave: () => void;
-  onOpen: (whole: boolean) => void;
+  /** Open the floating Bible at this passage. It sits over the page: reading never leaves the book. */
+  onOpen: () => void;
 }) {
   const [loaded, setLoaded] = useState<{ label: string; verses: ClientVerse[] | null } | null>(null);
   const at = anchorFor(rect, { w: 360, h: 260 }, "below");
@@ -286,8 +287,7 @@ export function VersePop({ label, rect, docked, saved, onClose, onSave, onOpen }
           : verses.map((v) => <p key={v.n} className="m-0"><sup className="font-sans text-[10px] mr-1" style={{ color: "var(--bj-gold)" }}>{v.n}</sup>{v.text}</p>)}
       </div>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => onOpen(false)} className="bj-btn-ghost h-8 px-2.5 rounded-lg font-sans text-[12.5px] flex items-center gap-1.5" style={{ background: "var(--bj-bg-soft)", color: "var(--bj-ink)" }}><BookOpen size={13} /> Read the chapter</button>
-        <button type="button" onClick={() => onOpen(true)} className="bj-btn-ghost h-8 px-2.5 rounded-lg font-sans text-[12.5px]" style={{ background: "var(--bj-bg-soft)", color: "var(--bj-ink)" }}>Open in Bible</button>
+        <button type="button" onClick={onOpen} className="bj-btn-ghost h-8 px-2.5 rounded-lg font-sans text-[12.5px] flex items-center gap-1.5" style={{ background: "var(--bj-bg-soft)", color: "var(--bj-ink)" }}><BookOpen size={13} /> Read the whole chapter</button>
         <button type="button" onClick={onSave} disabled={saved} className="bj-btn-ghost h-8 px-2.5 rounded-lg font-sans text-[12.5px] flex items-center gap-1.5 ml-auto" style={{ color: "var(--bj-gold)" }}>
           {saved ? <><Check size={13} /> Saved</> : <><Bookmark size={13} /> Save</>}
         </button>

@@ -77,7 +77,7 @@ export const BlockView = memo(function BlockView({ block: b, slug, marks, indent
     case "figure":
       return (
         <figure data-block={b.id} style={{ margin: "2em 0" }}>
-          <div className="rounded-xl overflow-hidden" style={{ aspectRatio: `${b.w} / ${b.h}`, maxHeight: "78vh", margin: "0 auto", background: "var(--bj-bg-soft)", width: "min(100%, calc(78vh * " + b.w / b.h + "))" }}>
+          <div className="rounded-xl overflow-hidden" style={{ aspectRatio: `${b.w} / ${b.h}`, maxHeight: "var(--fig-h, 78vh)", margin: "0 auto", background: "var(--bj-bg-soft)", width: "min(100%, calc(var(--fig-h, 78vh) * " + b.w / b.h + "))" }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={assetUrl(slug, b.src)} alt={b.caption ? b.caption.toLowerCase() : ""} loading="lazy" decoding="async"
               className="w-full h-full object-cover" />

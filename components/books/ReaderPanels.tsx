@@ -189,6 +189,8 @@ export function TextSettings({ open, onClose }: { open: boolean; onClose: () => 
             </button>
           ))}
         </div>
+        <Segmented label="Reading" value={s.turn} onChange={(v) => s.set({ turn: v })}
+          options={[["pages", "Pages"], ["scroll", "Scroll"]]} />
         <Segmented label="Line spacing" value={s.leading} onChange={(v) => s.set({ leading: v })}
           options={[["snug", "Snug"], ["normal", "Normal"], ["airy", "Airy"]]} />
         <Segmented label="Line length" value={s.measure} onChange={(v) => s.set({ measure: v })}
@@ -202,7 +204,7 @@ function Segmented<T extends string>({ label, value, options, onChange }: { labe
   return (
     <div className="flex flex-col gap-1.5">
       <span className="font-sans text-[12px]" style={{ color: "var(--bj-ink4)" }}>{label}</span>
-      <div className="bj-well grid grid-cols-3 p-1 rounded-xl" role="radiogroup" aria-label={label}>
+      <div className="bj-well grid p-1 rounded-xl" role="radiogroup" aria-label={label} style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}>
         {options.map(([v, l]) => (
           <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
             className="h-9 rounded-lg font-sans text-[13px]"

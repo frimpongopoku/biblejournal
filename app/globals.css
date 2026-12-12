@@ -999,3 +999,19 @@ kbd.bj-kbd.hidden { display: none; }
 .bk-bar[data-hidden] { transform: translateY(-100%); opacity: 0; pointer-events: none; }
 .bk-bar-bottom[data-hidden] { transform: translateY(100%); opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .bk-art { animation: bj-fade 0.2s ease both; } .bk-mark[data-flash] { animation: none; } }
+
+/* Paged reading: the chapter flows into page-sized columns (components/books/Pager.tsx). */
+.bk-paged { will-change: transform; }
+.bk-paged p { orphans: 2; widows: 2; }
+/* Justified only where lines are long enough not to open rivers of space (not on phones). */
+.bk-paged[data-justify] p { text-align: justify; }
+.bk-paged figure, .bk-paged aside, .bk-paged section, .bk-paged blockquote, .bk-paged .bk-keep { break-inside: avoid; }
+.bk-paged h2 { break-after: avoid; }
+.bk-turn { z-index: 5; color: var(--bj-ink3); background: color-mix(in oklch, var(--bj-bg-soft) 80%, transparent); border: 1px solid var(--bj-line-soft);
+  transition: color 0.15s ease, background-color 0.15s ease, transform 0.16s var(--ease-out), opacity 0.2s ease; -webkit-tap-highlight-color: transparent; }
+.bk-turn:active { transform: scale(0.94); }
+.bk-turn:focus-visible { outline: 2px solid color-mix(in oklch, var(--bj-gold) 70%, transparent); outline-offset: 2px; }
+.bk-turn-side { opacity: 0.7; }
+.bk-turn-foot { display: none; }
+@media (hover: hover) and (pointer: fine) { .bk-turn:hover { opacity: 1; color: var(--bj-ink); background: var(--bj-bg-soft); } }
+@media (hover: none), (pointer: coarse) { .bk-turn-side { display: none; } .bk-turn-foot { display: flex; } }

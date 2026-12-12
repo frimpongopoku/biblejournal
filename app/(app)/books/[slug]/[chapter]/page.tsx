@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, ChevronLeft, List, NotebookText, Type, X } from "lucide-react";
+import { ArrowRight, ChevronLeft, List, NotebookText, X } from "lucide-react";
 import { useAuthStore } from "@/store/auth.store";
 import { useFloatWindowsStore } from "@/store/floatWindows.store";
 import { useBookReaderStore, LEADING, MEASURE, PAGE_THEMES } from "@/store/bookReader.store";
@@ -24,6 +24,7 @@ import { BlockView } from "@/components/books/BlockView";
 import { pointOffset } from "@/components/books/RichText";
 import { NoteSheet, SelectionBar, Toast, VersePop, type NoteDraft } from "@/components/books/ReaderPopovers";
 import { ContentsList, Drawer, MarksList, TextSettings } from "@/components/books/ReaderPanels";
+import { Pager, type PagerHandle } from "@/components/books/Pager";
 
 /** Where the eye is while reading: this far down the screen. */
 const READ_LINE = 0.22;
@@ -52,6 +53,8 @@ function ChapterReader() {
   const openBibleAt = useFloatWindowsStore((s) => s.openBibleAt);
   const touch = useMedia("(pointer: coarse)");
   const wide = useMedia("(min-width: 1280px)");
+  // Pages (curl or slide) are the default; scrolling one long column is a setting.
+  const paged = prefs.turn !== "scroll";
 
   const chapter = book?.chapters.find((c) => c.id === chapterId) ?? null;
   const idx = book && chapter ? chapterIndex(book, chapter.id) : -1;
@@ -59,6 +62,8 @@ function ChapterReader() {
   const prev = book && idx > 0 ? book.chapters[idx - 1] : null;
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const pagerRef = useRef<PagerHandle>(null);
+  const [pagerReady, setPagerReady] = useState(false);
   const articleRef = useRef<HTMLElement>(null);
   const [pct, setPct] = useState(0);
   const [barHidden, setBarHidden] = useState(false);
@@ -91,12 +96,20 @@ function ChapterReader() {
   const dismissedAt = useRef(0);
   const lastSaved = useRef<BookPlace | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef({ book, chapter, state, uid });
-  useEffect(() => { latest.current = { book, chapter, state, uid }; }, [book, chapter, state, uid]);
+  /** The paragraph you're on, kept up to date so switching between pages and scrolling keeps your place. */
+  const anchorRef = useRef<{ blockId: string; within: number } | null>(null);
+  const latest = useRef({ book, chapter, state, uid, paged });
+  useEffect(() => { latest.current = { book, chapter, state, uid, paged }; }, [book, chapter, state, uid, paged]);
   useEffect(() => { openedAt.current = Date.now(); }, []);
 
   const measure = useCallback((): { place: BookPlace; pct: number; end: boolean } | null => {
     const sc = scrollRef.current, ch = latest.current.chapter;
+    if (latest.current.paged) {
+      const m = pagerRef.current?.measure();
+      if (!m || !ch) return null;
+      const end = m.page >= m.pages - 1;
+      return { place: { chapterId: ch.id, blockId: m.blockId, within: m.within }, pct: end ? 1 : chapterProgress(ch, m.blockId, m.within), end };
+    }
     if (!sc || !ch) return null;
     const els = Array.from(sc.querySelectorAll<HTMLElement>("[data-block]"));
     if (!els.length) return null;
@@ -135,28 +148,54 @@ function ChapterReader() {
     return true;
   }, []);
 
+  /** Show a place in whichever layout is on: a page jump, or a scroll. */
+  const goToPlace = useCallback((p: { blockId: string; within?: number } | "start" | "end", smooth = false) => {
+    if (latest.current.paged) return pagerRef.current?.goTo(typeof p === "string" ? p : { blockId: p.blockId, within: p.within ?? 0 }) ?? false;
+    const sc = scrollRef.current;
+    if (p === "start") { sc?.scrollTo({ top: 0 }); return true; }
+    if (p === "end") { sc?.scrollTo({ top: sc.scrollHeight }); return true; }
+    return scrollToPlace(p, smooth);
+  }, [scrollToPlace]);
+
   // Restore once the chapter, your saved place and the fonts are all ready.
   useEffect(() => {
     if (restored.current || !chapter || states === null || marks === null) return;
+    if (paged && !pagerReady) return;
     let live = true;
     (document.fonts?.ready ?? Promise.resolve()).then(() => requestAnimationFrame(() => {
       if (!live || restored.current) return;
       const at = search.get("at"), m = search.get("m");
-      if (at) {
-        scrollToPlace({ blockId: at, within: 0 });
+      if (at === "start" || at === "end") {
+        goToPlace(at);
+      } else if (at) {
+        goToPlace({ blockId: at, within: 0 });
         if (m) { setFlash(m); setTimeout(() => setFlash(null), 1600); }
       } else if (state?.place?.chapterId === chapter.id) {
-        scrollToPlace(state.place);
+        goToPlace(state.place);
         lastSaved.current = state.place;
         if (state.device.id && state.device.id !== deviceId()) {
           setToast({ text: `Picked up where you left off on ${yourDevice(state.device.label)}` });
         }
       }
       restored.current = true;
-      setPct(measure()?.pct ?? 0);
+      const now = measure();
+      anchorRef.current = now?.place ?? null;
+      if (!paged) setPct(now?.pct ?? 0);
     }));
     return () => { live = false; };
-  }, [chapter, states, marks, state, search, scrollToPlace, measure]);
+  }, [chapter, states, marks, state, search, goToPlace, measure, paged, pagerReady]);
+
+  // Switching between pages and scrolling mid-chapter keeps the paragraph you were on.
+  const onPagerReady = useCallback(() => {
+    if (restored.current && anchorRef.current) pagerRef.current?.goTo(anchorRef.current);
+    else setPagerReady(true);
+  }, []);
+  useEffect(() => {
+    if (paged || !restored.current || !anchorRef.current) return;
+    const a = anchorRef.current;
+    const id = requestAnimationFrame(() => scrollToPlace(a));
+    return () => cancelAnimationFrame(id);
+  }, [paged, scrollToPlace]);
 
   // Opening a chapter and staying a moment counts as being there.
   useEffect(() => {
@@ -207,13 +246,34 @@ function ChapterReader() {
         lastY.current = y;
       }
       const m = measure();
-      if (m) setPct((p) => (Math.abs(p - m.pct) > 0.004 ? m.pct : p));
+      if (m) { setPct((p) => (Math.abs(p - m.pct) > 0.004 ? m.pct : p)); if (restored.current) anchorRef.current = m.place; }
       setActive(null);
       if (window.getSelection()?.isCollapsed === false) readSelectionRef.current();
       if (saveTimer.current) clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => save(), 1200);
     });
   }, [measure, save]);
+
+  // ── Pages ────────────────────────────────────────────────────
+
+  const onPage = useCallback((page: number, pages: number, byYou: boolean) => {
+    setPct(pages > 1 ? page / (pages - 1) : 1);
+    setActive(null);
+    if (!restored.current) return;
+    const m = measure();
+    if (m) anchorRef.current = m.place;
+    // On a phone the bars step aside once you start turning; tap the middle to bring them back.
+    if (byYou && touch) setBarHidden(true);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => save(), 1200);
+  }, [measure, save, touch]);
+
+  const onEdge = useCallback((dir: 1 | -1) => {
+    if (dir === 1 && next) router.push(`/books/${slug}/${next.id}?at=start`);
+    if (dir === -1 && prev) router.push(`/books/${slug}/${prev.id}?at=end`);
+  }, [next, prev, router, slug]);
+
+  const toggleBars = useCallback(() => setBarHidden((h) => !h), []);
 
   // ── Selection ────────────────────────────────────────────────
 
@@ -293,7 +353,7 @@ function ChapterReader() {
   const goRemote = () => {
     if (!remote?.place) return;
     dismissedAt.current = remote.at;
-    if (remote.place.chapterId === chapterId) scrollToPlace(remote.place, true);
+    if (remote.place.chapterId === chapterId) goToPlace(remote.place, true);
     else router.push(`/books/${slug}/${remote.place.chapterId}`);
     setRemote(null);
   };
@@ -330,7 +390,7 @@ function ChapterReader() {
           </div>
           <div className="flex-1 sm:hidden" />
           <IconBtn label="Contents" onClick={() => setPanel("contents")}><List size={19} /></IconBtn>
-          <IconBtn label="Text and page" onClick={() => setPanel("text")}><Type size={18} /></IconBtn>
+          <IconBtn label="Text and page" onClick={() => setPanel("text")}><span className="text-[17px] leading-none" style={{ fontFamily: "var(--font-literata), Georgia, serif" }} aria-hidden="true">Aa</span></IconBtn>
           <IconBtn label={`Your marks${marks?.length ? ` (${marks.length})` : ""}`} onClick={() => setPanel("marks")}>
             <NotebookText size={18} />
             {!!marks?.filter((m) => m.kind !== "bookmark").length && (
@@ -344,23 +404,39 @@ function ChapterReader() {
         </div>
       </header>
 
-      <div ref={scrollRef} onScroll={onScroll} className="bk-scroller h-full overflow-y-auto">
-        <Opener book={book} chapter={chapter} partLabel={part ? `${part.label} · ${part.title}` : null} />
-
-        <article ref={articleRef} className="bk-prose mx-auto px-6 sm:px-8"
-          style={{ ...readingFontStyle(prefs.font, prefs.size), lineHeight: LEADING[prefs.leading], maxWidth: MEASURE[prefs.measure] + 64 }}>
+      {paged ? (
+        <Pager ref={pagerRef} articleRef={articleRef} articleClass="bk-prose"
+          articleStyle={{ ...readingFontStyle(prefs.font, prefs.size), lineHeight: LEADING[prefs.leading] }}
+          measure={MEASURE[prefs.measure]} layoutKey={`${prefs.font}/${prefs.size}/${prefs.leading}`}
+          enabled={!panel && !draft && !verse}
+          onPage={onPage} onEdge={onEdge} onTapCenter={toggleBars} onReady={onPagerReady}>
+          <PagedOpener book={book} chapter={chapter} partLabel={part ? `${part.label} · ${part.title}` : null} />
           {chapter.blocks.map((b, i) => (
-            <div key={b.id} className="relative">
-              <BlockView block={b} slug={slug} marks={byBlock.get(b.id) ?? EMPTY} flash={flash}
-                indent={b.t === "p" && chapter.blocks[i - 1]?.t === "p"}
-                onRef={onRef} onMark={onMark} />
-              {wide && <MarginNotes marks={byBlock.get(b.id)} onOpen={onMark} />}
-            </div>
+            <BlockView key={b.id} block={b} slug={slug} marks={byBlock.get(b.id) ?? EMPTY} flash={flash}
+              indent={b.t === "p" && chapter.blocks[i - 1]?.t === "p"}
+              onRef={onRef} onMark={onMark} />
           ))}
-        </article>
+          <ChapterEnd book={book} next={next} prev={prev} paged />
+        </Pager>
+      ) : (
+        <div ref={scrollRef} onScroll={onScroll} className="bk-scroller h-full overflow-y-auto">
+          <Opener book={book} chapter={chapter} partLabel={part ? `${part.label} · ${part.title}` : null} />
 
-        <ChapterEnd book={book} next={next} prev={prev} />
-      </div>
+          <article ref={articleRef} className="bk-prose mx-auto px-6 sm:px-8"
+            style={{ ...readingFontStyle(prefs.font, prefs.size), lineHeight: LEADING[prefs.leading], maxWidth: MEASURE[prefs.measure] + 64 }}>
+            {chapter.blocks.map((b, i) => (
+              <div key={b.id} className="relative">
+                <BlockView block={b} slug={slug} marks={byBlock.get(b.id) ?? EMPTY} flash={flash}
+                  indent={b.t === "p" && chapter.blocks[i - 1]?.t === "p"}
+                  onRef={onRef} onMark={onMark} />
+                {wide && <MarginNotes marks={byBlock.get(b.id)} onOpen={onMark} />}
+              </div>
+            ))}
+          </article>
+
+          <ChapterEnd book={book} next={next} prev={prev} />
+        </div>
+      )}
 
       {/* Another device is further on */}
       <AnimatePresence>
@@ -428,23 +504,22 @@ function ChapterReader() {
           if (!verse || !uid) return;
           createBookMark(uid, { slug, chapterId, blockId: verse.blockId ?? chapter.blocks[0].id, start: 0, end: 0, quote: verse.label, kind: "verse", color: "gold", ref: verse.label });
         }}
-        onOpen={(full) => {
+        onOpen={() => {
+          // The floating Bible opens over the page; the book stays where it is.
           const r = verse && parseRef(verse.label.replace("–", "-"));
           setVerse(null);
-          if (!r) return;
-          if (full) router.push(`/bible?book=${encodeURIComponent(r.book)}&chapter=${r.chapter}${r.verse ? `&verse=${r.verse}` : ""}`);
-          else openBibleAt({ book: r.book, chapter: r.chapter, verse: r.verse });
+          if (r) openBibleAt({ book: r.book, chapter: r.chapter, verse: r.verse });
         }} />
 
       <Drawer open={panel === "contents"} side="left" label="Contents" onClose={() => setPanel(null)}>
         <ContentsList book={book} state={state} current={chapterId} onPick={() => setPanel(null)}
-          onSection={(id) => { setPanel(null); requestAnimationFrame(() => scrollToPlace({ blockId: id }, true)); }} />
+          onSection={(id) => { setPanel(null); requestAnimationFrame(() => goToPlace({ blockId: id }, true)); }} />
       </Drawer>
       <Drawer open={panel === "marks"} side="right" label="Your marks" onClose={() => setPanel(null)}>
         <MarksList book={book} marks={marks ?? []} onGo={(m) => {
           setPanel(null);
           if (m.chapterId === chapterId) {
-            requestAnimationFrame(() => scrollToPlace({ blockId: m.blockId }, true));
+            requestAnimationFrame(() => goToPlace({ blockId: m.blockId }, true));
             setFlash(m.id); setTimeout(() => setFlash(null), 1600);
           } else router.push(`/books/${slug}/${m.chapterId}?at=${encodeURIComponent(m.blockId)}&m=${m.id}`);
         }} />
@@ -512,16 +587,47 @@ function MarginNotes({ marks, onOpen }: { marks?: BookMark[]; onOpen: (m: BookMa
   );
 }
 
-function ChapterEnd({ book, next, prev }: { book: Book; next: Chapter | null; prev: Chapter | null }) {
+/**
+ * The chapter's first page when reading in pages: its picture fills the page
+ * (the left-hand page of a spread), like a printed chapter opener.
+ */
+function PagedOpener({ book, chapter, partLabel }: { book: Book; chapter: Chapter; partLabel: string | null }) {
+  const meta = `${chapter.minutes} min`;
+  if (!chapter.art) {
+    return (
+      <header className="bk-keep" style={{ padding: "12% 0 1.6em" }}>
+        {partLabel && <div className="bk-label mb-3" style={{ color: "var(--bj-gold)" }}>{partLabel}</div>}
+        <h1 className="font-display font-semibold leading-[0.98]" style={{ fontSize: "clamp(38px, 2.4em, 60px)", letterSpacing: "-0.015em", color: "var(--bj-ink)" }}>{chapter.title}</h1>
+        {chapter.subtitle && <p className="mt-2 italic text-[0.9em]" style={{ color: "var(--bj-ink3)" }}>{chapter.subtitle}</p>}
+        <div className="font-sans text-[12px] mt-4" style={{ color: "var(--bj-ink4)" }}>{meta}</div>
+      </header>
+    );
+  }
   return (
-    <footer className="mx-auto px-6 sm:px-8 pt-16 pb-28 max-w-[704px] flex flex-col gap-4">
+    <header className="relative overflow-hidden" style={{ height: "var(--page-h)", margin: "0 calc(var(--gap) / -2)", breakAfter: "column", breakInside: "avoid", borderRadius: 6 }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={assetUrl(book.slug, chapter.art)} alt="" className="bk-art absolute inset-0 w-full h-full object-cover" style={{ objectPosition: "center 45%" }} />
+      <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(5,7,10,.25) 0%, rgba(5,7,10,0) 30%, rgba(5,7,10,.2) 55%, rgba(5,7,10,.82) 100%)" }} />
+      <div className="absolute left-0 right-0 bottom-0" style={{ padding: "0 calc(var(--gap) / 2) 9%" }}>
+        {partLabel && <div className="bk-label mb-3" style={{ color: "color-mix(in oklch, var(--bj-gold), white 25%)" }}>{partLabel}</div>}
+        {chapter.n != null && <div className="font-display italic text-[20px]" style={{ color: "rgba(246,242,234,.85)" }}>{chapter.label}</div>}
+        <h1 className="font-display font-semibold leading-[0.95] mt-1" style={{ fontSize: "clamp(40px, 2.9em, 84px)", letterSpacing: "-0.02em", color: "#f6f2ea", textShadow: "0 2px 30px rgba(0,0,0,.45)", textAlign: "left" }}>{chapter.title}</h1>
+        <div className="font-sans text-[12px] mt-4" style={{ color: "rgba(246,242,234,.75)" }}>{meta}</div>
+      </div>
+    </header>
+  );
+}
+
+function ChapterEnd({ book, next, prev, paged }: { book: Book; next: Chapter | null; prev: Chapter | null; paged?: boolean }) {
+  return (
+    <footer className={paged ? "pt-6 flex flex-col gap-4" : "mx-auto px-6 sm:px-8 pt-16 pb-28 max-w-[704px] flex flex-col gap-4"}>
       <div className="flex items-center gap-3 my-4" aria-hidden="true">
         <span className="flex-1 h-px" style={{ background: "var(--bj-line)" }} />
         <span className="font-display text-[20px]" style={{ color: "var(--bj-gold)" }}>⁂</span>
         <span className="flex-1 h-px" style={{ background: "var(--bj-line)" }} />
       </div>
       {next ? (
-        <Link href={`/books/${book.slug}/${next.id}`} className="bj-raised bj-lift rounded-2xl overflow-hidden flex items-stretch min-h-[112px]">
+        <Link href={`/books/${book.slug}/${next.id}?at=start`} className="bk-keep bj-raised bj-lift rounded-2xl overflow-hidden flex items-stretch min-h-[112px]" style={{ textIndent: 0 }}>
           {next.art && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={assetUrl(book.slug, next.art)} alt="" loading="lazy" className="w-[88px] sm:w-[120px] object-cover shrink-0" />
@@ -534,7 +640,7 @@ function ChapterEnd({ book, next, prev }: { book: Book; next: Chapter | null; pr
           <span className="flex items-center pr-5" style={{ color: "var(--bj-ink3)" }}><ArrowRight size={20} /></span>
         </Link>
       ) : (
-        <div className="bj-raised rounded-2xl px-6 py-7 text-center">
+        <div className="bk-keep bj-raised rounded-2xl px-6 py-7 text-center">
           <div className="font-display text-[28px] font-semibold" style={{ color: "var(--bj-ink)" }}>You finished {book.title}</div>
           <p className="font-sans text-[13.5px] mt-2" style={{ color: "var(--bj-ink3)" }}>Everything you marked is waiting in the Notebook.</p>
           <div className="flex justify-center gap-2 mt-5">

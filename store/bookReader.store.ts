@@ -10,6 +10,8 @@ import type { ReadFont } from "@/lib/typeface";
 
 export type PageTheme = "app" | "paper" | "sepia" | "night";
 export type Measure = "narrow" | "normal" | "wide";
+/** How you move through a chapter: page by page, or scrolling it as one column. */
+export type TurnStyle = "pages" | "scroll";
 
 interface BookReaderPrefs {
   theme: PageTheme;
@@ -17,6 +19,7 @@ interface BookReaderPrefs {
   size: number;
   leading: "snug" | "normal" | "airy";
   measure: Measure;
+  turn: TurnStyle;
   set: (patch: Partial<Omit<BookReaderPrefs, "set">>) => void;
 }
 
@@ -28,9 +31,18 @@ export const useBookReaderStore = create<BookReaderPrefs>()(
       size: 20,
       leading: "normal",
       measure: "normal",
+      turn: "pages",
       set: (patch) => set(patch),
     }),
-    { name: "bj-book-reader" },
+    {
+      name: "bj-book-reader",
+      version: 1,
+      // v0 had curl / slide page turns; both are plain pages now.
+      migrate: (old) => {
+        const s = old as Partial<BookReaderPrefs> & { turn?: string };
+        return { ...s, turn: s.turn === "scroll" ? "scroll" : "pages" } as BookReaderPrefs;
+      },
+    },
   ),
 );
 
