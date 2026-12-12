@@ -5,8 +5,8 @@ import { useAuthStore } from "@/store/auth.store";
 import { cachedBook, loadBook, loadCatalog } from "@/lib/books/client";
 import type { Book, CatalogEntry } from "@/lib/books/types";
 import {
-  subscribeBookMarks, subscribeBookStates, subscribeBookWalks,
-  type BookMark, type BookState, type BookWalk,
+  subscribeBookMarks, subscribeBookStates, subscribeBookWalks, subscribeChapterNotes,
+  type BookMark, type BookState, type BookWalk, type ChapterNote,
 } from "@/services/books.service";
 
 export function useCatalog() {
@@ -55,4 +55,15 @@ export function useBookWalks(slug: string) {
     return subscribeBookWalks(uid, slug, setWalks);
   }, [uid, slug]);
   return walks;
+}
+
+/** Your chapter notes for one book, keyed by chapter id (live, every device). */
+export function useChapterNotes(slug: string) {
+  const uid = useAuthStore((s) => s.user?.uid);
+  const [notes, setNotes] = useState<Record<string, ChapterNote> | null>(null);
+  useEffect(() => {
+    if (!uid) return;
+    return subscribeChapterNotes(uid, slug, setNotes);
+  }, [uid, slug]);
+  return notes;
 }

@@ -20,6 +20,10 @@ interface BookReaderPrefs {
   leading: "snug" | "normal" | "airy";
   measure: Measure;
   turn: TurnStyle;
+  /** The notes panel: open or not, docked beside the page or floating over it (and where). */
+  notesOpen: boolean;
+  notesMode: "docked" | "floating";
+  notesPos: { x: number; y: number } | null;
   set: (patch: Partial<Omit<BookReaderPrefs, "set">>) => void;
 }
 
@@ -32,6 +36,9 @@ export const useBookReaderStore = create<BookReaderPrefs>()(
       leading: "normal",
       measure: "normal",
       turn: "pages",
+      notesOpen: false,
+      notesMode: "docked",
+      notesPos: null,
       set: (patch) => set(patch),
     }),
     {

@@ -171,7 +171,8 @@ export function NoteSheet({ draft, onClose, onSave, onJournal, onPray }: {
   );
 }
 
-function NoteBody({ draft, onClose, onSave, onJournal, onPray }: {
+/** The note editor for a highlight. Used in the reader's notes panel (and the NoteSheet). */
+export function NoteBody({ draft, onClose, onSave, onJournal, onPray }: {
   draft: NoteDraft;
   onClose: () => void;
   onSave: (d: { color: string; note: string; kind: MarkKind }) => void;

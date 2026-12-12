@@ -9,7 +9,7 @@ import { useAuthStore } from "@/store/auth.store";
 import { useFloatWindowsStore } from "@/store/floatWindows.store";
 import { useBookReaderStore, LEADING, MEASURE, PAGE_THEMES } from "@/store/bookReader.store";
 import { readingFontStyle } from "@/store/writing.store";
-import { useBook, useBookMarks, useBookStates } from "@/hooks/useBooks";
+import { useBook, useBookMarks, useBookStates, useChapterNotes } from "@/hooks/useBooks";
 import { assetUrl, type Book, type Chapter } from "@/lib/books/types";
 import { bookProgress, chapterIndex, chapterName, chapterProgress, minutesLeft } from "@/lib/books/client";
 import { deviceId, yourDevice, timeAgo } from "@/lib/books/device";
@@ -22,8 +22,9 @@ import {
 } from "@/services/books.service";
 import { BlockView } from "@/components/books/BlockView";
 import { pointOffset } from "@/components/books/RichText";
-import { NoteSheet, SelectionBar, Toast, VersePop, type NoteDraft } from "@/components/books/ReaderPopovers";
-import { ContentsList, Drawer, MarksList, TextSettings } from "@/components/books/ReaderPanels";
+import { SelectionBar, Toast, VersePop, type NoteDraft } from "@/components/books/ReaderPopovers";
+import { ContentsList, Drawer, TextSettings } from "@/components/books/ReaderPanels";
+import { FloatingFrame, NotesPanel } from "@/components/books/NotesPanel";
 import { Pager, type PagerHandle } from "@/components/books/Pager";
 
 /** Where the eye is while reading: this far down the screen. */
@@ -48,11 +49,16 @@ function ChapterReader() {
   const states = useBookStates();
   const state = states?.[slug] ?? null;
   const marks = useBookMarks(slug);
+  const chapterNotes = useChapterNotes(slug);
   const prefs = useBookReaderStore();
   const openAsk = useFloatWindowsStore((s) => s.openAsk);
   const openBibleAt = useFloatWindowsStore((s) => s.openBibleAt);
   const touch = useMedia("(pointer: coarse)");
   const wide = useMedia("(min-width: 1280px)");
+  // The notes panel can float over the page where there's room; on phones it docks along the bottom.
+  const canFloat = useMedia("(min-width: 1024px)");
+  const notesFloating = prefs.notesOpen && prefs.notesMode === "floating" && canFloat;
+  const notesDocked = prefs.notesOpen && !notesFloating;
   // Pages (curl or slide) are the default; scrolling one long column is a setting.
   const paged = prefs.turn !== "scroll";
 
@@ -67,7 +73,7 @@ function ChapterReader() {
   const articleRef = useRef<HTMLElement>(null);
   const [pct, setPct] = useState(0);
   const [barHidden, setBarHidden] = useState(false);
-  const [panel, setPanel] = useState<"contents" | "marks" | "text" | null>(null);
+  const [panel, setPanel] = useState<"contents" | "text" | null>(null);
   const [sel, setSel] = useState<Sel | null>(null);
   const [active, setActive] = useState<{ mark: BookMark; rect: DOMRect } | null>(null);
   const [draft, setDraft] = useState<(NoteDraft & { parts?: SelPart[]; markId?: string }) | null>(null);
@@ -331,6 +337,21 @@ function ChapterReader() {
 
   const passage = (quote: string, note?: string): Passage => ({ quote, note, where });
 
+  /** Notes are written in the notes panel, beside the page: open it with this highlight in the editor. */
+  const startNote = (d: NoteDraft & { parts?: SelPart[]; markId?: string }) => {
+    setDraft(d);
+    if (!prefs.notesOpen) prefs.set({ notesOpen: true });
+  };
+  const draftKey = draft ? draft.markId ?? `${draft.parts?.[0]?.blockId}:${draft.parts?.[0]?.start}` : "";
+
+  /** Jump to a mark: on this chapter's pages, or the chapter it's in. Either way, still reading. */
+  const goToMark = (m: BookMark) => {
+    if (m.chapterId === chapterId) {
+      goToPlace({ blockId: m.blockId }, true);
+      setFlash(m.id); setTimeout(() => setFlash(null), 1600);
+    } else router.push(`/books/${slug}/${m.chapterId}?at=${encodeURIComponent(m.blockId)}&m=${m.id}`);
+  };
+
   const toJournal = async (p: Passage) => {
     if (!uid || !book) return;
     const id = await journalFromBook(uid, book.title, [p]);
@@ -360,6 +381,29 @@ function ChapterReader() {
 
   // ── Render ───────────────────────────────────────────────────
 
+  const notesPanel = (startDrag?: (e: React.PointerEvent) => void) => book && chapter && (
+    <NotesPanel uid={uid} book={book} chapter={chapter} marks={marks ?? []} notes={chapterNotes}
+      draft={draft} draftKey={draftKey}
+      onDraftClose={() => setDraft(null)}
+      onDraftSave={({ color, note, kind }) => {
+        if (!draft || !uid) return;
+        if (draft.markId) void updateBookMark(uid, draft.markId, { color, note, kind });
+        else if (draft.parts) createFrom(draft.parts, kind, color, note);
+        setDraft(null);
+        setToast({ text: kind === "question" ? "Question saved" : note ? "Note saved" : "Highlight saved" });
+      }}
+      onJournal={(quote, note) => { void toJournal(passage(quote, note)); }}
+      onPray={(quote, note) => {
+        if (!uid) return;
+        prayFromBook(uid, passage(quote, note));
+        setToast({ text: "Added to your prayer list" });
+      }}
+      onGo={goToMark}
+      mode={prefs.notesMode} canFloat={canFloat} onMode={(m) => prefs.set({ notesMode: m })}
+      onClose={() => { prefs.set({ notesOpen: false }); setDraft(null); }}
+      onHeaderPointerDown={startDrag} />
+  );
+
   const themeVars = prefs.theme === "app" ? {} : PAGE_THEMES[prefs.theme].vars;
   const dark = prefs.theme === "app" ? undefined : PAGE_THEMES[prefs.theme].dark;
 
@@ -372,8 +416,9 @@ function ChapterReader() {
   const part = book.parts.find((p) => p.id === chapter.partId);
 
   return (
-    <div className="relative h-full" data-reader-theme={prefs.theme}
+    <div className="relative h-full flex flex-col lg:flex-row" data-reader-theme={prefs.theme}
       style={{ ...(themeVars as React.CSSProperties), background: "var(--bj-bg)", color: "var(--bj-ink)", colorScheme: dark === undefined ? undefined : dark ? "dark" : "light" }}>
+      <div className="relative flex-1 min-h-0 min-w-0">
 
       {/* Top bar */}
       <header className="bk-bar absolute top-0 left-0 right-0 z-30" data-hidden={barHidden || undefined}
@@ -391,7 +436,7 @@ function ChapterReader() {
           <div className="flex-1 sm:hidden" />
           <IconBtn label="Contents" onClick={() => setPanel("contents")}><List size={19} /></IconBtn>
           <IconBtn label="Text and page" onClick={() => setPanel("text")}><span className="text-[17px] leading-none" style={{ fontFamily: "var(--font-literata), Georgia, serif" }} aria-hidden="true">Aa</span></IconBtn>
-          <IconBtn label={`Your marks${marks?.length ? ` (${marks.length})` : ""}`} onClick={() => setPanel("marks")}>
+          <IconBtn label={prefs.notesOpen ? "Hide notes" : "Notes"} pressed={prefs.notesOpen} onClick={() => prefs.set({ notesOpen: !prefs.notesOpen })}>
             <NotebookText size={18} />
             {!!marks?.filter((m) => m.kind !== "bookmark").length && (
               <span className="absolute top-1.5 right-1 min-w-4 h-4 px-1 rounded-full font-sans text-[9.5px] font-semibold flex items-center justify-center tabular-nums"
@@ -408,7 +453,7 @@ function ChapterReader() {
         <Pager ref={pagerRef} articleRef={articleRef} articleClass="bk-prose"
           articleStyle={{ ...readingFontStyle(prefs.font, prefs.size), lineHeight: LEADING[prefs.leading] }}
           measure={MEASURE[prefs.measure]} layoutKey={`${prefs.font}/${prefs.size}/${prefs.leading}`}
-          enabled={!panel && !draft && !verse}
+          enabled={!panel && !verse}
           onPage={onPage} onEdge={onEdge} onTapCenter={toggleBars} onReady={onPagerReady}>
           <PagedOpener book={book} chapter={chapter} partLabel={part ? `${part.label} · ${part.title}` : null} />
           {chapter.blocks.map((b, i) => (
@@ -454,24 +499,38 @@ function ChapterReader() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
+
+      {/* Notes: docked beside the page (below it on a phone), or floating over it */}
+      {notesDocked && marks && (
+        <aside className="shrink-0 h-[46%] lg:h-full lg:w-[380px] min-h-0"
+          style={{ borderTop: "1px solid var(--bj-line)", borderLeft: "1px solid var(--bj-line)" }}>
+          {notesPanel()}
+        </aside>
+      )}
+      {notesFloating && marks && (
+        <FloatingFrame pos={prefs.notesPos ?? { x: Math.max(16, window.innerWidth - 384), y: 72 }} onPos={(pos) => prefs.set({ notesPos: pos })}>
+          {(startDrag) => notesPanel(startDrag)}
+        </FloatingFrame>
+      )}
 
       {/* New selection */}
-      <SelectionBar rect={sel && !draft ? sel.rect : active && !draft ? active.rect : null} docked={touch} mark={active?.mark ?? null}
+      <SelectionBar rect={sel ? sel.rect : active ? active.rect : null} docked={touch} mark={active?.mark ?? null}
         onColor={(c) => {
           if (active) { if (uid) void updateBookMark(uid, active.mark.id, { color: c }); setActive({ ...active, mark: { ...active.mark, color: c } }); return; }
           if (sel) { createFrom(sel.parts, "highlight", c); clearSelection(); }
         }}
         onNote={() => {
-          if (active) { setDraft({ quote: active.mark.quote, color: active.mark.color, note: active.mark.note, kind: active.mark.kind, where, markId: active.mark.id }); setActive(null); return; }
-          if (sel) { setDraft({ quote: sel.quote, color: "gold", note: "", kind: "highlight", where, parts: sel.parts }); clearSelection(); }
+          if (active) { startNote({ quote: active.mark.quote, color: active.mark.color, note: active.mark.note, kind: active.mark.kind, where, markId: active.mark.id }); setActive(null); return; }
+          if (sel) { startNote({ quote: sel.quote, color: "gold", note: "", kind: "highlight", where, parts: sel.parts }); clearSelection(); }
         }}
         onQuestion={() => {
           if (active) {
             const kind = active.mark.kind === "question" ? "highlight" : "question";
-            if (kind === "question" && !active.mark.note) { setDraft({ quote: active.mark.quote, color: active.mark.color, note: "", kind, where, markId: active.mark.id }); setActive(null); return; }
+            if (kind === "question" && !active.mark.note) { startNote({ quote: active.mark.quote, color: active.mark.color, note: "", kind, where, markId: active.mark.id }); setActive(null); return; }
             if (uid) void updateBookMark(uid, active.mark.id, { kind }); setActive(null); return;
           }
-          if (sel) { setDraft({ quote: sel.quote, color: "sky", note: "", kind: "question", where, parts: sel.parts }); clearSelection(); }
+          if (sel) { startNote({ quote: sel.quote, color: "sky", note: "", kind: "question", where, parts: sel.parts }); clearSelection(); }
         }}
         onAsk={() => { askAbout(active?.mark.quote ?? sel?.quote ?? ""); setActive(null); clearSelection(); }}
         onJournal={() => { void toJournal(passage(active?.mark.quote ?? sel?.quote ?? "", active?.mark.note)); setActive(null); clearSelection(); }}
@@ -482,20 +541,6 @@ function ChapterReader() {
           setActive(null);
           setToast({ text: m.note ? "Note removed" : "Highlight removed", action: { label: "Undo", run: () => uid && createBookMark(uid, { slug, chapterId: m.chapterId, blockId: m.blockId, start: m.start, end: m.end, quote: m.quote, kind: m.kind, color: m.color, note: m.note }) } });
         } : undefined} />
-
-      <NoteSheet draft={draft} onClose={() => setDraft(null)}
-        onSave={({ color, note, kind }) => {
-          if (!draft || !uid) return;
-          if (draft.markId) void updateBookMark(uid, draft.markId, { color, note, kind });
-          else if (draft.parts) createFrom(draft.parts, kind, color, note);
-          setDraft(null);
-        }}
-        onJournal={(note) => { if (draft) { void toJournal(passage(draft.quote, note)); } }}
-        onPray={(note) => {
-          if (!draft || !uid) return;
-          prayFromBook(uid, passage(draft.quote, note));
-          setToast({ text: "Added to your prayer list", action: { label: "Open", run: () => router.push("/prayer") } });
-        }} />
 
       <VersePop label={verse?.label ?? null} rect={verse?.rect ?? null} docked={touch}
         saved={!!verse && !!marks?.some((m) => m.kind === "verse" && m.ref === verse.label)}
@@ -515,16 +560,6 @@ function ChapterReader() {
         <ContentsList book={book} state={state} current={chapterId} onPick={() => setPanel(null)}
           onSection={(id) => { setPanel(null); requestAnimationFrame(() => goToPlace({ blockId: id }, true)); }} />
       </Drawer>
-      <Drawer open={panel === "marks"} side="right" label="Your marks" onClose={() => setPanel(null)}>
-        <MarksList book={book} marks={marks ?? []} onGo={(m) => {
-          setPanel(null);
-          if (m.chapterId === chapterId) {
-            requestAnimationFrame(() => goToPlace({ blockId: m.blockId }, true));
-            setFlash(m.id); setTimeout(() => setFlash(null), 1600);
-          } else router.push(`/books/${slug}/${m.chapterId}?at=${encodeURIComponent(m.blockId)}&m=${m.id}`);
-        }} />
-        <div className="px-5 pb-6"><Link href="/books/notebook" className="font-sans text-[13px]" style={{ color: "var(--bj-gold)" }}>Open the Notebook</Link></div>
-      </Drawer>
       <TextSettings open={panel === "text"} onClose={() => setPanel(null)} />
       <Toast toast={toast} onDone={clearToast} />
     </div>
@@ -533,10 +568,11 @@ function ChapterReader() {
 
 const EMPTY: BookMark[] = [];
 
-function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconBtn({ label, onClick, pressed, children }: { label: string; onClick: () => void; pressed?: boolean; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick}
-      className="bj-btn-icon relative w-10 h-10 rounded-lg flex items-center justify-center shrink-0" style={{ color: "var(--bj-ink3)" }}>
+    <button type="button" aria-label={label} title={label} onClick={onClick} aria-pressed={pressed}
+      className="bj-btn-icon relative w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+      style={{ color: pressed ? "var(--bj-gold)" : "var(--bj-ink3)", background: pressed ? "color-mix(in oklch, var(--bj-gold) 12%, transparent)" : undefined }}>
       {children}
     </button>
   );

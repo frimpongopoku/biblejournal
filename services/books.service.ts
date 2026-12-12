@@ -13,6 +13,7 @@ import { deviceId, deviceLabel } from "@/lib/books/device";
  *   users/{uid}/bookState/{slug}   one per book: place, progress, chapters read
  *   users/{uid}/bookMarks/{id}     highlights, notes, questions, saved verses
  *   users/{uid}/bookWalks/{id}     a worked-through list (the Seven Questions)
+ *   users/{uid}/bookNotes/{slug}__{chapterId}   your free notes on a chapter
  */
 
 // ── Reading place ──────────────────────────────────────────────
@@ -193,3 +194,35 @@ export function deleteBookWalk(uid: string, id: string) {
 
 /** Answer keys can't hold dots in Firestore field paths. */
 export const walkKey = (blockId: string) => blockId.replace(/\./g, "_");
+
+// ── Chapter notes ──────────────────────────────────────────────
+
+/** Free writing about a chapter, kept beside the page while you read. */
+export interface ChapterNote {
+  slug: string;
+  chapterId: string;
+  text: string;
+  /** Client time (ms) of the last edit, and which device made it. */
+  at: number;
+  device: string;
+}
+
+const noteId = (slug: string, chapterId: string) => `${slug}__${chapterId}`;
+
+export function subscribeChapterNotes(uid: string, slug: string, cb: (n: Record<string, ChapterNote>) => void): () => void {
+  const q = query(collection(db, "users", uid, "bookNotes"), where("slug", "==", slug));
+  return onSnapshot(q, (snap) => {
+    const out: Record<string, ChapterNote> = {};
+    for (const d of snap.docs) {
+      const raw = d.data() as Partial<ChapterNote>;
+      if (!raw.chapterId) continue;
+      out[raw.chapterId] = { slug, chapterId: raw.chapterId, text: raw.text ?? "", at: raw.at ?? 0, device: raw.device ?? "" };
+    }
+    cb(out);
+  }, (e) => console.error("bookNotes", e));
+}
+
+export function saveChapterNote(uid: string, slug: string, chapterId: string, text: string) {
+  return setDoc(doc(db, "users", uid, "bookNotes", noteId(slug, chapterId)),
+    { slug, chapterId, text, at: Date.now(), device: deviceId(), updatedAt: serverTimestamp() }, { merge: true });
+}

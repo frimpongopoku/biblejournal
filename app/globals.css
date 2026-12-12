@@ -1005,7 +1005,9 @@ kbd.bj-kbd.hidden { display: none; }
 .bk-paged p { orphans: 2; widows: 2; }
 /* Justified only where lines are long enough not to open rivers of space (not on phones). */
 .bk-paged[data-justify] p { text-align: justify; }
-.bk-paged figure, .bk-paged aside, .bk-paged section, .bk-paged blockquote, .bk-paged .bk-keep { break-inside: avoid; }
+/* Pictures, short asides and numbered items stay whole; long scripture quotes may run on to the next page. */
+.bk-paged figure[data-block], .bk-paged aside, .bk-paged section, .bk-paged .bk-keep { break-inside: avoid; }
+.bk-paged figure:not([data-block]) { break-inside: auto; }
 .bk-paged h2 { break-after: avoid; }
 .bk-turn { z-index: 5; color: var(--bj-ink3); background: color-mix(in oklch, var(--bj-bg-soft) 80%, transparent); border: 1px solid var(--bj-line-soft);
   transition: color 0.15s ease, background-color 0.15s ease, transform 0.16s var(--ease-out), opacity 0.2s ease; -webkit-tap-highlight-color: transparent; }
